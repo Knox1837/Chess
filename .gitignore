@@ -16,3 +16,4 @@ engine/models/saved/nnue.bin
 engine/models/saved/eval_params*.txt
 engine/models/saved/p[0-9]*.txt
 release/
+engine/models/saved/x[0-9]*.txt

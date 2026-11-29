@@ -32,11 +32,14 @@ DEFAULT_DATA = ["engine/data/processed/nnue", "engine/data/processed/nnue2"]
 DEFAULT_OUT = "engine/models/saved/eval_params.txt"
 
 # Feature layout: 384 piece-square | 6 passed pawn (relative ranks 1-6) | isolated, doubled, rook open,
-# rook semi-open, bishop pair, king shield | 4 mobility (N,B,R,Q) | 4 king-zone attacks (N,B,R,Q)
-N_PST, N_PASSED, N_SCALAR, N_MOB, N_KZ = 384, 6, 6, 4, 4
-F = N_PST + N_PASSED + N_SCALAR + N_MOB + N_KZ
+# rook semi-open, bishop pair, king shield | 4 mobility (N,B,R,Q) | 4 king-zone attacks (N,B,R,Q) | 8 extra terms
+N_PST, N_PASSED, N_SCALAR, N_MOB, N_KZ, N_EXTRA = 384, 6, 6, 4, 4, 8
+F = N_PST + N_PASSED + N_SCALAR + N_MOB + N_KZ + N_EXTRA
 SCALAR_NAMES = ["isolated", "doubled", "rook_open", "rook_semi", "bishop_pair", "shield"]
-NEW_TERMS = slice(N_PST + N_PASSED + N_SCALAR, F)          # mobility + king zone
+EXTRA_NAMES = ["protected_pawn", "phalanx_pawn", "backward_pawn", "knight_outpost", "rook_7th", "bad_bishop",
+               "pawn_threat", "free_passer"]
+NEW_TERMS = slice(N_PST + N_PASSED + N_SCALAR, F)          # mobility + king zone + extras
+EXTRA_TERMS = slice(F - N_EXTRA, F)
 PHASE_INC = (0, 1, 1, 2, 4, 0)
 
 U = np.uint64
@@ -83,6 +86,8 @@ def to_vectors(d):
     eg.extend(d["mob_eg"])
     mg.extend(d["kz_mg"])
     eg.extend(d["kz_eg"])
+    mg.extend(d.get("extra_mg", [0] * N_EXTRA))          # older parameter files have no extra terms
+    eg.extend(d.get("extra_eg", [0] * N_EXTRA))
     return np.array(mg, np.float64), np.array(eg, np.float64), float(d["tempo"][0])
 
 def write_params(base, mg, eg, tempo, path):
@@ -99,13 +104,14 @@ def write_params(base, mg, eg, tempo, path):
     k = N_PST + N_PASSED + N_SCALAR
     d["mob_mg"], d["mob_eg"] = [int(v) for v in mg[k:k + 4]], [int(v) for v in eg[k:k + 4]]
     d["kz_mg"], d["kz_eg"] = [int(v) for v in mg[k + 4:k + 8]], [int(v) for v in eg[k + 4:k + 8]]
+    d["extra_mg"], d["extra_eg"] = [int(v) for v in mg[k + 8:k + 8 + N_EXTRA]], [int(v) for v in eg[k + 8:k + 8 + N_EXTRA]]
     d["tempo"] = [int(round(tempo))]
     lines = ["version 1"]
     for key in ("pst_mg", "pst_eg"):
         for pt in range(1, 7):
             lines.append(f"{key} {pt} " + " ".join(map(str, d[(key, pt)])))
     for name in ("passed_mg", "passed_eg", "isolated", "doubled", "rook_open", "rook_semi", "bishop_pair",
-                 "shield", "tempo", "mob_mg", "mob_eg", "kz_mg", "kz_eg"):
+                 "shield", "tempo", "mob_mg", "mob_eg", "kz_mg", "kz_eg", "extra_mg", "extra_eg"):
         lines.append(name + " " + " ".join(map(str, d[name])))
     Path(path).parent.mkdir(parents=True, exist_ok=True)
     Path(path).write_text("\n".join(lines) + "\n")
@@ -129,6 +135,27 @@ def _masks():
     return pm_w, pm_b, sh_w, sh_b
 
 PM_W, PM_B, SH_W, SH_B = _masks()
+
+def _pawn_masks():
+    """BK_x[sq, t]: adjacent-file squares on the same rank or behind (backward-pawn support); AT_x[sq, t]: adjacent-file
+    squares ahead (where an enemy pawn would attack an outpost). _W = own side (moves up), _B = the opponent (moves down)."""
+    bk_w, bk_b, at_w, at_b = (np.zeros((64, 64), np.float32) for _ in range(4))
+    for sq in range(64):
+        f, r = sq & 7, sq >> 3
+        for t in range(64):
+            tf, tr = t & 7, t >> 3
+            if abs(tf - f) == 1:
+                if tr <= r: bk_w[sq, t] = 1
+                if tr >= r: bk_b[sq, t] = 1
+                if tr > r: at_w[sq, t] = 1
+                if tr < r: at_b[sq, t] = 1
+    return bk_w, bk_b, at_w, at_b
+
+BK_W, BK_B, AT_W, AT_B = _pawn_masks()
+RANK_OWN = np.array([1.0 if 3 <= (sq >> 3) <= 5 else 0.0 for sq in range(64)], np.float32)    # outpost ranks 4-6
+RANK_OPP = np.array([1.0 if 2 <= (sq >> 3) <= 4 else 0.0 for sq in range(64)], np.float32)    # the same, seen from the opponent
+DARK_V = np.array([float((0xAA55AA55AA55AA55 >> sq) & 1) for sq in range(64)], np.float32)
+LIGHT_V = 1.0 - DARK_V
 PERM56 = np.arange(64) ^ 56
 
 def unpack(x):
@@ -238,6 +265,30 @@ def features(bb):
         X[:, k + t] = popcount(att[0][t] & area_own) - popcount(att[1][t] & area_opp)
         X[:, k + 4 + t] = popcount(att[0][t] & zone_opp) - popcount(att[1][t] & zone_own)
 
+    # extra terms
+    k = base + 6 + 8
+    P0, P1 = planes[0][0], planes[1][0]
+    pa_own_b, pa_opp_b = unpack(pa_own).astype(np.float32), unpack(pa_opp).astype(np.float32)
+    occ_b = unpack(occ).astype(np.float32)
+    X[:, k + 0] = popcount(P0 & pa_own) - popcount(P1 & pa_opp)                                   # protected pawns
+    X[:, k + 1] = popcount(P0 & (_shl(P0, 1) & ~FILE_A)) - popcount(P1 & (_shl(P1, 1) & ~FILE_A))  # phalanx pairs
+    sa_own = np.zeros((n, 64), np.float32); sa_own[:, :56] = pa_opp_b[:, 8:]     # stop square attacked by an enemy pawn
+    sa_opp = np.zeros((n, 64), np.float32); sa_opp[:, 8:] = pa_own_b[:, :56]
+    X[:, k + 2] = (p_own * sa_own * ((p_own @ BK_W.T) == 0)).sum(1) - (p_opp * sa_opp * ((p_opp @ BK_B.T) == 0)).sum(1)
+    kn_own, kn_opp = own[:, 1].astype(np.float32), opp[:, 1].astype(np.float32)
+    X[:, k + 3] = (kn_own * RANK_OWN * pa_own_b * ((p_opp @ AT_W.T) == 0)).sum(1) \
+        - (kn_opp * RANK_OPP * pa_opp_b * ((p_own @ AT_B.T) == 0)).sum(1)                         # knight outposts
+    X[:, k + 4] = own[:, 3].reshape(n, 8, 8)[:, 6, :].sum(1).astype(np.int8) - opp[:, 3].reshape(n, 8, 8)[:, 1, :].sum(1).astype(np.int8)
+    b_own, b_opp = own[:, 2].astype(np.float32), opp[:, 2].astype(np.float32)
+    X[:, k + 5] = (b_own @ DARK_V) * (p_own @ DARK_V) + (b_own @ LIGHT_V) * (p_own @ LIGHT_V) \
+        - (b_opp @ DARK_V) * (p_opp @ DARK_V) - (b_opp @ LIGHT_V) * (p_opp @ LIGHT_V)             # bad bishops
+    t_own = planes[0][1] | planes[0][2] | planes[0][3] | planes[0][4]
+    t_opp = planes[1][1] | planes[1][2] | planes[1][3] | planes[1][4]
+    X[:, k + 6] = popcount(t_opp & pa_own) - popcount(t_own & pa_opp)                              # pieces attacked by a pawn
+    stop_own = np.zeros((n, 64), np.float32); stop_own[:, :56] = 1 - occ_b[:, 8:]
+    stop_opp = np.zeros((n, 64), np.float32); stop_opp[:, 8:] = 1 - occ_b[:, :56]
+    X[:, k + 7] = (passed_own * stop_own).sum(1) - (passed_opp * stop_opp).sum(1)                  # free passed pawns
+
     counts = bits.sum(axis=2)                           # (n, 12)
     phase = sum(PHASE_INC[pt] * (counts[:, pt] + counts[:, pt + 6]) for pt in range(6))
     return X, np.minimum(phase, 24).astype(np.int8)
@@ -341,6 +392,9 @@ def metrics(X, phase, y, mg, eg, tempo):
 def cmd_tune(a):
     exe = find_engine(a.engine)
     base = parse_params(run_engine(exe, ["evalparams"]))
+    if a.start:                                           # begin from a complete parameter file instead of the baked weights
+        base = {**base, **parse_params(Path(a.start).read_text())}
+        print(f"Starting from {a.start}")
     mg0, eg0, tempo0 = to_vectors(base)
     print("Loading data")
     bb, y = load_data(a.data, a.max_positions, a.seed)
@@ -362,6 +416,10 @@ def cmd_tune(a):
         trainable[NEW_TERMS] = 0
     if a.freeze_pst:
         trainable[:N_PST] = 0
+    if a.only_extra:
+        trainable[:] = 0
+        trainable[EXTRA_TERMS] = 1
+        a.freeze_tempo = True
     # material values only make sense relative to the pawn, and a king has no value: keep the king table fixed
     trainable[5 * 64:6 * 64] = 0 if a.freeze_king else trainable[5 * 64:6 * 64]
 
@@ -424,6 +482,9 @@ def cmd_tune(a):
         print(f"  mobility {name}   {mg0[k + t]:>5.0f} / {eg0[k + t]:<5.0f} -> {mg[k + t]:>5.0f} / {eg[k + t]:<5.0f}")
     for t, name in enumerate("NBRQ"):
         print(f"  king zone {name}  {mg0[k + 4 + t]:>5.0f} / {eg0[k + 4 + t]:<5.0f} -> {mg[k + 4 + t]:>5.0f} / {eg[k + 4 + t]:<5.0f}")
+    k += 8
+    for i, name in enumerate(EXTRA_NAMES):
+        print(f"  {name:<14} {mg0[k + i]:>5.0f} / {eg0[k + i]:<5.0f} -> {mg[k + i]:>5.0f} / {eg[k + i]:<5.0f}")
     print(f"  tempo        {tempo0:.0f} -> {tempo:.0f}")
     print("\nTest it with match_engines.py using --a-opt EvalParams=<that file> before trusting it.")
 
@@ -482,6 +543,8 @@ def main():
     p.add_argument("--only-pst", action="store_true", help="only fit the piece-square/material tables")
     p.add_argument("--max-change", type=float, default=0, metavar="CP",
                    help="keep every weight within +-CP centipawns of the current engine's (0 = no limit)")
+    p.add_argument("--start", default=None, metavar="FILE", help="start from this complete parameter file (e.g. a previous `tune` output)")
+    p.add_argument("--only-extra", action="store_true", help="fit only the 8 extra terms and leave every other weight alone")
     p.add_argument("--freeze-king", action="store_true", help="keep the king piece-square table as it is")
     p.add_argument("--freeze-tempo", action="store_true")
     p.set_defaults(fn=cmd_tune)
