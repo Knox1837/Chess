@@ -36,6 +36,10 @@ class GameController:
     def _handle_keydown(self, event):
         """Handle keyboard input"""
         if event.type == pygame.KEYDOWN:
+            if self.game.movement.promotion_pending:        # any key closes the promotion picker; ESC only does that
+                self.game.movement.cancel_promotion()
+                if event.key == pygame.K_ESCAPE:
+                    return True
             if event.key == pygame.K_ESCAPE:
                 return False
             

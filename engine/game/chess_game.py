@@ -74,6 +74,10 @@ class ChessGame:
     
     def handle_mouse_down(self, pos):
         """Handle mouse down for dragging (a click on the move list navigates instead)"""
+        if self.movement.promotion_pending:
+            if pos[0] < WIDTH:
+                return True                     # the picker handles this click on mouse-up
+            self.movement.cancel_promotion()    # a click on the move list closes the picker and then works as usual
         if pos[0] >= WIDTH:
             return self.handle_panel_click(pos)
         if not self._human_may_move():
@@ -123,6 +127,7 @@ class ChessGame:
 
         # Draw dragged piece if any
         self.movement.draw_dragged_piece(win, self.piece_images)
+        self.movement.draw_promotion_picker(win, self.piece_images)
         
         # Draw status (or a banner while an earlier position is shown)
         if self.reviewing:
