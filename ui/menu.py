@@ -9,20 +9,18 @@ def show_menu(win, clock):
     menu_items = [
         "1. Play Chess (Human vs Human)",
         "2. Play vs AI",
-        "3. Train New AI Model (legacy)",
-        "4. Play vs Stockfish",
-        "5. Estimate AI Elo",
-        "6. Exit"
+        "3. Play vs Stockfish",
+        "4. Estimate AI Elo",
+        "5. Exit"
     ]
-    # Key -> value returned to MenuController.run(). The returned numbers are the ones the controller already dispatches on (3, the heuristic AI option, is simply no longer used).
+    # Key -> value returned to MenuController.run() (the number shown in front of each entry)
     key_to_choice = {
         pygame.K_1: 1,
         pygame.K_2: 2,
-        pygame.K_3: 4,
-        pygame.K_4: 5,
-        pygame.K_5: 6,
-        pygame.K_6: 7,
-        pygame.K_ESCAPE: 7,
+        pygame.K_3: 3,
+        pygame.K_4: 4,
+        pygame.K_5: 5,
+        pygame.K_ESCAPE: 5,
     }
     
     while True:
@@ -52,91 +50,9 @@ def show_menu(win, clock):
         
         for event in pygame.event.get():
             if event.type == pygame.QUIT:
-                return 7
+                return 5
             
             if event.type == pygame.KEYDOWN and event.key in key_to_choice:
                 return key_to_choice[event.key]
         
         clock.tick(60)
-
-def train_ai_screen():
-    """Show AI training screen"""
-    print("\n" + "="*60)
-    print("AI TRAINING")
-    print("="*60)
-    
-    try:
-        from engine.data.pgn_processor import LichessPGNProcessor as PGNProcessor
-        from engine.ai.chess_trainer import ChessTrainer
-    except ImportError as e:
-        print(f"Error: Training modules not available: {e}")
-        input("Press Enter to return to menu...")
-        return
-    
-    # Ask for PGN file
-    import os
-    from pathlib import Path
-    
-    pgn_files = []
-    raw_dir = Path("engine/data/raw")
-    if raw_dir.exists():
-        pgn_files = [f for f in os.listdir(raw_dir) if f.endswith('.pgn')]
-    
-    if not pgn_files:
-        print("No PGN files found in engine/data/raw/")
-        print("Please place your PGN file there and restart.")
-        input("Press Enter to return to menu...")
-        return
-    
-    print("\nAvailable PGN files:")
-    for i, file in enumerate(pgn_files, 1):
-        print(f"  {i}. {file}")
-    
-    try:
-        choice = int(input("\nSelect file number: ")) - 1
-        if 0 <= choice < len(pgn_files):
-            pgn_path = os.path.join("engine/data/raw", pgn_files[choice])
-        else:
-            print("Invalid choice")
-            return
-    except:
-        print("Invalid input")
-        return
-    
-    # Get training parameters
-    try:
-        num_games = int(input("Number of games to process (100-500000, recommended 5000 for Stockfish): ") or "5000")
-        epochs = int(input("Training epochs (5-100): ") or "25")
-    except:
-        num_games = 1000
-        epochs = 5
-    
-    print(f"\nTraining with {num_games} games for {epochs} epochs...")
-    print("This will take some time. Please wait...")
-
-    # Check if processed data already exists
-    from pathlib import Path
-    processed_dir = Path("engine/data/processed")
-    existing = sorted(
-        [d for d in processed_dir.iterdir() if d.is_dir()],
-        key=lambda d: d.stat().st_mtime
-    ) if processed_dir.exists() else []
-
-    if existing:
-        print(f"\nFound existing processed data: {existing[-1].name}")
-        skip = input("Use existing data? (y/n): ").strip().lower()
-        if skip != 'y':
-            processor = PGNProcessor()
-            processor.process_pgn_file(pgn_path, max_games=num_games)
-        else:
-            print(f"Skipping preprocessing — using {existing[-1].name}")
-    else:
-        processor = PGNProcessor()
-        processor.process_pgn_file(pgn_path, max_games=num_games)
-
-    trainer = ChessTrainer(model_type="simple")
-    trainer.train(num_epochs=epochs, batch_size=2048)
-    
-    print("\nTraining complete!")
-    print("You can now play against your trained AI.")
-    input("Press Enter to return to menu...")

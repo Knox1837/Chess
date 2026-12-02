@@ -1,0 +1,8 @@
+# Needed to play the game and to run the evaluation tools
+chess
+pygame-ce
+numpy
+
+# Only for training the optional network with train_nnue.py:
+#   zstandard
+#   torch

@@ -42,27 +42,26 @@ def _play_one_elo_game(args):
 
 
 class MenuController:
-    """Controls menu navigation and training"""
+    """Controls menu navigation and starting games"""
     
     def __init__(self, win, clock):
-        from ui.menu import show_menu, train_ai_screen
+        from ui.menu import show_menu
         from controllers.game_controller import GameController
         
         self.win = win
         self.clock = clock
         self.show_menu = show_menu
-        self.train_ai_screen = train_ai_screen
         self.GameController = GameController
     
     def run(self):
         """Main menu loop"""
         print("="*60)
-        print("CHESS AI TRAINER & PLAYER")
+        print("CHESS AI")
         print("="*60)
         print("\nInstructions:")
         print("1. Play against the AI (Option 2)")
-        print("2. Play vs Stockfish (Option 4)")
-        print("3. Exit (Option 6 or ESC)")
+        print("2. Play vs Stockfish (Option 3)")
+        print("3. Exit (Option 5 or ESC)")
         print("="*60)
         
         while True:
@@ -79,16 +78,13 @@ class MenuController:
                 print("\nStarting game vs Trained AI...")
                 self.start_game(use_trained_ai=True, human_color=side)
             
-            elif choice == 4:
-                self.train_ai_screen()
-            
-            elif choice ==5:
+            elif choice == 3:
                 self.start_stockfish_game()
 
-            elif choice == 6:
+            elif choice == 4:
                 self.estimate_elo()
             
-            elif choice == 7:
+            elif choice == 5:
                 print("\n Thanks for playing\n")
                 break
         

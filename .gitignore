@@ -3,7 +3,6 @@ __pycache__
 *.pyc
 *.pyo
 db_count
-test_import.py
 engine/data/processed/
 engine/models/saved/chess_ai_previous_best.pth
 engine/models/saved/*.png 

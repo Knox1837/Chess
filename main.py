@@ -63,16 +63,12 @@ def main():
     if not WIN.get_flags() & getattr(pygame, "SCALED", 0):
         print("Note: scaled window mode is not available here, so a maximized window will not stretch the board.")
     install_fullscreen_hotkey()
-    pygame.display.set_caption("Chess AI Trainer & Player")
+    pygame.display.set_caption("Chess AI")
     CLOCK = pygame.time.Clock()
     
     # Check command line arguments
     parser = argparse.ArgumentParser(description='Chess AI System')
-    parser.add_argument('--train', action='store_true', help='Train AI immediately')
     parser.add_argument('--play', action='store_true', help='Play immediately')
-    parser.add_argument('--pgn', type=str, help='PGN file to process')
-    parser.add_argument('--games', type=int, default=1000, help='Number of games to process')
-    parser.add_argument('--epochs', type=int, default=20, help='Training epochs')
     parser.add_argument('--windowed', action='store_true', help='Start in a normal window instead of maximized')
     
     args = parser.parse_args()
@@ -80,48 +76,12 @@ def main():
     if not args.windowed and not maximize_window():
         print("Note: could not maximize the window automatically; use the maximize button or F11.")
     
-    if args.train:
-        # Train immediately
-        train_immediately(args)
-    elif args.play:
+    if args.play:
         # Play immediately
         play_immediately(WIN, CLOCK)
     else:
         # Show menu
         show_menu_interface(WIN, CLOCK)
-
-def train_immediately(args):
-    """Handle --train command line argument"""
-    try:
-        from engine.data.pgn_processor import LichessPGNProcessor as PGNProcessor
-        from engine.ai.chess_trainer import ChessTrainer
-    except ImportError as e:
-        print(f"Error: Training modules not available: {e}")
-        sys.exit(1)
-    
-    # Find PGN file
-    if args.pgn:
-        pgn_path = args.pgn
-    else:
-        # Look for PGN in engine/data/raw
-        pgn_files = []
-        if os.path.exists("engine/data/raw"):
-            pgn_files = [f for f in os.listdir("engine/data/raw") if f.endswith('.pgn')]
-        
-        if pgn_files:
-            pgn_path = os.path.join("engine/data/raw", pgn_files[0])
-        else:
-            print("No PGN file found. Please place a .pgn file in engine/data/raw/")
-            sys.exit(1)
-    
-    print(f"Training AI with {args.games} games from {pgn_path}...")
-    processor = PGNProcessor()
-    processor.process_pgn_file(pgn_path, max_games=args.games)
-    
-    trainer = ChessTrainer(model_type="simple")
-    trainer.train(num_epochs=args.epochs)
-    
-    print("\nTraining complete! You can now run: python main.py --play")
 
 def play_immediately(win, clock):
     """Handle --play command line argument"""

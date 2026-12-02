@@ -1,5 +1,33 @@
 # Changelog
 
+## Unreleased
+
+### Game
+- Promotion picker: a human pawn reaching the last rank asks for a queen, knight, rook or bishop (it used to
+  always promote to a queen).
+- The AI's hash table is 256 MB (was 64 MB), which suits several search threads.
+- Removed the legacy "Train New AI Model" menu option and the old trainer modules (`chess_trainer.py`,
+  `chess_net.py`, `pgn_processor.py`) and the `--train` command line options. Menu options are renumbered
+  (3 Play vs Stockfish, 4 Estimate AI Elo, 5 Exit).
+- Added `LICENSE` (MIT) and `requirements.txt`.
+
+### Engine
+- Better late move reductions (adjusted for improving positions, killer and history moves): about +30 Elo in
+  self-play, interval above 0.
+- Countermove and continuation history, and internal iterative reduction, both on by default: about +20 Elo
+  together in self-play, not statistically proven (the interval includes 0). Both can be switched off with the
+  `ContHist` and `IIR` options.
+- The experimental NNUE path now updates its first layer incrementally and uses int16 arithmetic with AVX2
+  (about 2x faster per node). It is still weaker than the hand-written evaluation at equal depth and time, so
+  it stays off.
+- Eight extra evaluation terms (pawn structure, outposts, pawn threats and others) are in the code with weight 0:
+  fitted weights showed no measurable gain.
+
+### Tools
+- `match_engines.py`: `--depth` (fixed-depth matches) and a match no longer aborts when an engine fails to quit.
+- `tune_eval.py`: `--only-extra` and `--start` options.
+- `bench_nps.py` compares speed with and without the network.
+
 ## v1.0.0
 
 A chess game (Python and pygame) with a fast C++ engine behind it, and the tools used to measure and improve it.

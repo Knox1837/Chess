@@ -23,7 +23,7 @@ An optional neural-network evaluator trained on Lichess data is included but off
 ## Quick start
 
 ```bash
-pip install chess pygame-ce numpy
+pip install -r requirements.txt
 python main.py
 ```
 
@@ -67,12 +67,11 @@ Speed check (the last line shows nodes per second; a Release build reaches milli
 |--------|-------------|
 | 1 | Human vs Human |
 | 2 | Play vs AI (strong setting, skill level 4); you first choose White, Black or Random |
-| 3 | Train a new model (legacy, see below) |
-| 4 | Play vs Stockfish (needs `engine/stockfish.exe`); you first choose your side |
-| 5 | Estimate the AI's Elo (plays in parallel; `evaluate_engine.py` is more reliable) |
-| 6 | Exit |
+| 3 | Play vs Stockfish (needs `engine/stockfish.exe`); you first choose your side |
+| 4 | Estimate the AI's Elo (plays in parallel; `evaluate_engine.py` is more reliable) |
+| 5 | Exit |
 
-Options 2 and 4 open a small screen first: **W** to play White, **B** to play Black, **R** for a random side,
+Options 2 and 3 open a small screen first: **W** to play White, **B** to play Black, **R** for a random side,
 **ESC** to go back. If you play Black the board is flipped so your pieces are at the bottom, and the AI makes
 the first move.
 
@@ -83,7 +82,7 @@ Option 2 needs no model file. The weaker skill levels (1-3) are still available 
 
 | Key | Action |
 |-----|--------|
-| Click / Drag | Move pieces |
+| Click / Drag | Move pieces (a pawn reaching the last rank opens a picker: click Q, N, R or B; click elsewhere or press a key to cancel) |
 | A | Toggle AI on/off |
 | S | Switch sides with the AI (ignored while the AI is thinking) |
 | R | Reset board |
@@ -176,7 +175,9 @@ show `eval: book`. It is not a Stockfish evaluation.
 | `MoveOverhead` | 30 | milliseconds kept in reserve per move for communication delay |
 | `Threads` | 1 | search threads (Lazy SMP); the game sets this itself for the strong setting |
 | `SEE` | 2 | static exchange evaluation: 1 = order captures by it (losing captures last), 2 = also skip losing captures in quiescence, 0 = off |
-| `LMR` | 0 | log-based late-move reduction table, 0 = the older fixed 1-2 ply reductions |
+| `LMR` | 2 | late-move reductions: 0 = the older fixed 1-2 ply reductions, 1 = log table, 2 = log table adjusted for improving positions, killer moves and history |
+| `ContHist` | 1 | countermove move and continuation history for quiet-move ordering, 0 = off |
+| `IIR` | 4 | internal iterative reduction: search one ply less at nodes with no hash move, from this depth (0 = off) |
 | `HistLMR` | 0 | reduce moves with a good history score less (only has an effect with `LMR=1`) |
 
 Every search change is behind an option, so a build can be compared against itself with the option switched
@@ -436,14 +437,9 @@ positions (loss about 0.0062 vs 0.0135, typical error 92 cp vs 144 cp), but it i
 the C++ engine, so the hand-written evaluation plays stronger at equal thinking time. The network is
 therefore **off by default**, and the strength figures above are for the hand-written evaluation. To try
 the network, create the AI with `ChessAI(skill_level=4, use_nnue=True)`; the C++ engine reads a `nnue.bin`
-that is generated next to `nnue.npz` on first use. Making it competitive needs a smaller hidden size or
-incremental updates inside the C++ engine.
-
-## Legacy training (menu option 3)
-
-Menu option 3 trains the original convolutional network from PGN games placed in `engine/data/raw/`
-(`engine/data/pgn_processor.py`, `engine/ai/chess_trainer.py`, `engine/models/chess_net.py`). The AI no
-longer uses that network, so use `train_nnue.py` instead. These files are kept only so the menu still starts.
+that is generated next to `nnue.npz` on first use. The C++ engine now updates the network's first layer incrementally with int16 arithmetic (AVX2), which
+makes it about 2x faster per node, but it still plays weaker than the hand-written evaluation (about -100 Elo
+at equal search depth in a 200-game test), so it would need far more training data before it can win.
 
 ## Project layout
 
@@ -451,6 +447,8 @@ longer uses that network, so use `train_nnue.py` instead. These files are kept o
 Chess/
 ├── main.py                     entry point
 ├── CMakeLists.txt              builds the C++ engine
+├── requirements.txt            Python packages needed to play and run the tools
+├── LICENSE                     MIT
 ├── evaluate_engine.py          AI vs Stockfish evaluation
 ├── match_engines.py            engine build/option set vs another (A/B testing)
 ├── tune_eval.py                fits the evaluation weights to the prepared Lichess positions
@@ -462,12 +460,11 @@ Chess/
 └── engine/
     ├── ai/chess_ai.py          ChessAI: C++ backend over UCI, pure-Python fallback, book and thread support
     ├── ai/opening_book.py      Polyglot opening book reader
-    ├── ai/chess_trainer.py     legacy trainer
     ├── cpp/                    engine.cpp, chess.hpp, eval_default.inc (baked evaluation weights)
     ├── bin/                    build output (not committed)
     ├── data/                   book.bin and opening_lines.txt; raw/ and processed/ training data (not committed)
     ├── game/                   board, rules and game state
-    └── models/                 nnue.py, chess_net.py (legacy), saved/ (trained networks)
+    └── models/                 nnue.py, saved/ (trained networks)
 ```
 
 ## Troubleshooting
@@ -483,6 +480,8 @@ Chess/
   `engine/stockfish.exe`.
 
 ## Credits and licenses
+
+This project is released under the MIT license (see `LICENSE`).
 
 - **[chess-library](https://github.com/Disservin/chess-library)** by Disservin (MIT) - board, move
   generation and draw detection, used unmodified as `engine/cpp/chess.hpp`. Its license notice must stay
