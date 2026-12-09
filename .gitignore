@@ -5,9 +5,10 @@ __pycache__
 db_count
 engine/data/processed/
 engine/models/saved/chess_ai_previous_best.pth
-engine/models/saved/*.png 
+engine/models/saved/*.png
 engine/stockfish.exe
-build/
+# build folders (build/, build_release/, ...), release bundles and generated files
+build*/
 engine/bin/
 engine/data/raw/
 engine/models/saved/nnue.bin
@@ -16,3 +17,17 @@ engine/models/saved/eval_params*.txt
 engine/models/saved/p[0-9]*.txt
 release/
 engine/models/saved/x[0-9]*.txt
+
+# editor, OS and Python environment files
+.vs/
+.idea/
+*.user
+*.suo
+.DS_Store
+Thumbs.db
+.venv/
+venv/
+env/
+*.egg-info/
+.pytest_cache/
+*.log

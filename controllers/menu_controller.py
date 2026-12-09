@@ -95,8 +95,7 @@ class MenuController:
         """Small screen: pick White, Black or Random. Returns chess.WHITE/BLACK, or None for ESC"""
         import random
         import chess
-        title_font = pygame.font.SysFont("arial", 48, bold=True)
-        font = pygame.font.SysFont("arial", 32)
+        from ui.display import draw_text, present
         lines = ["W  -  Play as White", "B  -  Play as Black", "R  -  Random", "ESC  -  Back"]
         while True:
             for event in pygame.event.get():
@@ -114,12 +113,10 @@ class MenuController:
                         return None
             self.win.fill((30, 30, 30))
             w = self.win.get_width()
-            title = title_font.render("Choose your side", True, (255, 255, 255))
-            self.win.blit(title, (w // 2 - title.get_width() // 2, 120))
+            draw_text(self.win, "Choose your side", 48, (255, 255, 255), (w // 2, 120), bold=True, anchor="midtop")
             for i, text in enumerate(lines):
-                surf = font.render(text, True, (220, 220, 220))
-                self.win.blit(surf, (w // 2 - surf.get_width() // 2, 230 + i * 60))
-            pygame.display.flip()
+                draw_text(self.win, text, 32, (220, 220, 220), (w // 2, 230 + i * 60), anchor="midtop")
+            present()
             self.clock.tick(30)
 
     def start_game(self, use_trained_ai=False, human_color=None):

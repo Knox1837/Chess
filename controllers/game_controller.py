@@ -4,6 +4,7 @@ Game Controller - handles the main game loop and events
 import pygame
 import chess
 import os
+from ui.display import present
 
 class GameController:
     """Controls the chess game loop and user input"""
@@ -105,7 +106,7 @@ class GameController:
         """Draw everything to the screen"""
         self.win.fill((0, 0, 0))
         self.game.draw(self.win)
-        pygame.display.flip()
+        present()
     
     def run(self):
         """Main game loop"""

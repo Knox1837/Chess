@@ -3,6 +3,7 @@ Menu functions
 """
 import pygame
 from utils.config import *
+from ui.display import draw_text, present
 
 def show_menu(win, clock):
     """Show main menu"""
@@ -27,26 +28,20 @@ def show_menu(win, clock):
         win.fill((50, 50, 50))
         
         # Draw title
-        title_font = pygame.font.SysFont(None, 48)
-        title = title_font.render("CHESS AI SYSTEM", True, (255, 255, 255))
-        win.blit(title, (win.get_width()//2 - title.get_width()//2, 50))
-        
+        draw_text(win, "CHESS AI SYSTEM", 48, (255, 255, 255), (win.get_width() // 2, 50), anchor="midtop", font=None)
+
         # Draw menu items
-        font = pygame.font.SysFont(None, 34)
         for i, item in enumerate(menu_items):
-            text = font.render(item, True, (200, 200, 200))
-            win.blit(text, (100, 150 + i * 55))
-        
+            draw_text(win, item, 34, (200, 200, 200), (100, 150 + i * 55), font=None)
+
         # Draw instructions
-        inst_font = pygame.font.SysFont(None, 24)
         instructions = [
             "During game: A=toggle AI, S=switch sides, R=reset, Z=undo, ESC=menu"
         ]
         for i, inst in enumerate(instructions):
-            text = inst_font.render(inst, True, (150, 150, 150))
-            win.blit(text, (win.get_width()//2 - text.get_width()//2, HEIGHT - 40 + i * 30))
-        
-        pygame.display.flip()
+            draw_text(win, inst, 24, (150, 150, 150), (win.get_width() // 2, HEIGHT - 40 + i * 30), anchor="midtop", font=None)
+
+        present()
         
         for event in pygame.event.get():
             if event.type == pygame.QUIT:

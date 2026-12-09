@@ -13,6 +13,7 @@ sys.path.append(str(project_root))
 
 # Import local modules
 from utils.config import *
+from ui import display
 from controllers.menu_controller import MenuController
 from controllers.game_controller import GameController
 
@@ -52,16 +53,18 @@ def maximize_window():
 
 def main():
     """Main program entry point"""
-    # Smooth (instead of blocky) scaling when the window is enlarged
-    os.environ.setdefault("SDL_RENDER_SCALE_QUALITY", "linear")
+    if sys.platform == "win32":                      # without this Windows stretches the window on scaled displays, which blurs everything
+        try:
+            import ctypes
+            ctypes.windll.shcore.SetProcessDpiAwareness(2)
+        except Exception:
+            pass
 
     # Setup pygame
     pygame.init()
-    # Resizable lets you maximize / drag-resize the window; SCALED keeps the game surface (the 600x600 board plus the move-list panel) and stretches it to the window (mouse positions are converted automatically, so no layout changes).
-    flags = pygame.RESIZABLE | getattr(pygame, "SCALED", 0)
-    WIN = pygame.display.set_mode((WIDTH + PANEL_WIDTH, HEIGHT), flags)
-    if not WIN.get_flags() & getattr(pygame, "SCALED", 0):
-        print("Note: scaled window mode is not available here, so a maximized window will not stretch the board.")
+    # The game draws on a fixed-size canvas (the 600x600 board plus the move-list panel) that is stretched to the resizable window; text is drawn at the window's real resolution to stay sharp (see ui/display.py).
+    WIN = display.init((WIDTH + PANEL_WIDTH, HEIGHT), pygame.RESIZABLE)
+    display.install_mouse_mapping()
     install_fullscreen_hotkey()
     pygame.display.set_caption("Chess AI")
     CLOCK = pygame.time.Clock()
