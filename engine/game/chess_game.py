@@ -11,8 +11,9 @@ from utils.config import *
 
 class ChessGame:
     """Main chess game logic"""
-    def __init__(self, strong_ai=False, human_color=chess.WHITE):
-        self.board = chess.Board()
+    def __init__(self, strong_ai=False, human_color=chess.WHITE, start_fen=None):
+        self.board = chess.Board(start_fen) if start_fen else chess.Board()
+        self.start_fen = self.board.fen()        # 'R' resets to this position
         self.selected_square = None
         self.valid_moves = []
         self.piece_images = load_piece_images()

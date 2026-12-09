@@ -72,6 +72,7 @@ def main():
     # Check command line arguments
     parser = argparse.ArgumentParser(description='Chess AI System')
     parser.add_argument('--play', action='store_true', help='Play immediately')
+    parser.add_argument('--fen', help='Start from this position (with --play)')
     parser.add_argument('--windowed', action='store_true', help='Start in a normal window instead of maximized')
     
     args = parser.parse_args()
@@ -81,15 +82,15 @@ def main():
     
     if args.play:
         # Play immediately
-        play_immediately(WIN, CLOCK)
+        play_immediately(WIN, CLOCK, args.fen)
     else:
         # Show menu
         show_menu_interface(WIN, CLOCK)
 
-def play_immediately(win, clock):
+def play_immediately(win, clock, fen=None):
     """Handle --play command line argument"""
     menu_controller = MenuController(win, clock)
-    menu_controller.quick_start()
+    menu_controller.quick_start(fen)
 
 def show_menu_interface(win, clock):
     """Show the main menu interface"""

@@ -119,18 +119,80 @@ class MenuController:
             present()
             self.clock.tick(30)
 
-    def start_game(self, use_trained_ai=False, human_color=None):
+    def choose_position(self):
+        """Small screen: type or paste a FEN to start from. Returns the FEN, "" for the standard start, or None for ESC"""
+        import chess
+        from ui.display import draw_text, present
+        text, error = "", ""
+        while True:
+            for event in pygame.event.get():
+                if event.type == pygame.QUIT:
+                    pygame.quit()
+                    sys.exit()
+                if event.type == pygame.KEYDOWN:
+                    if event.key == pygame.K_ESCAPE:
+                        return None
+                    elif event.key in (pygame.K_RETURN, pygame.K_KP_ENTER):
+                        if not text.strip():
+                            return ""
+                        try:
+                            board = chess.Board(text.strip())
+                        except ValueError:
+                            error = "Invalid FEN"
+                            continue
+                        if not board.is_valid():
+                            error = "Illegal position"
+                            continue
+                        return board.fen()
+                    elif event.key == pygame.K_TAB:
+                        from ui.editor import edit_position
+                        edited = edit_position(self.win, self.clock, text.strip() or None)
+                        if edited is not None:
+                            text, error = edited, ""
+                    elif event.key == pygame.K_BACKSPACE:
+                        text, error = text[:-1], ""
+                    elif event.key == pygame.K_v and event.mod & pygame.KMOD_CTRL:
+                        text, error = self._clipboard_text().strip().replace("", " "), ""
+                    elif event.unicode and event.unicode.isprintable():
+                        text, error = text + event.unicode, ""
+            self.win.fill((30, 30, 30))
+            w = self.win.get_width()
+            draw_text(self.win, "Starting position", 48, (255, 255, 255), (w // 2, 100), bold=True, anchor="midtop")
+            draw_text(self.win, "Type or paste (Ctrl+V) a FEN, or leave empty for the standard start", 24, (180, 180, 180), (w // 2, 190), anchor="midtop")
+            shown = text if len(text) <= 70 else "..." + text[-67:]
+            draw_text(self.win, shown + "_", 26, (255, 255, 255), (w // 2, 250), anchor="midtop")
+            if error:
+                draw_text(self.win, error, 28, (230, 80, 80), (w // 2, 300), anchor="midtop")
+            draw_text(self.win, "TAB  -  Edit on board      ENTER  -  Start      ESC  -  Back", 28, (220, 220, 220), (w // 2, 380), anchor="midtop")
+            present()
+            self.clock.tick(30)
+
+    @staticmethod
+    def _clipboard_text():
+        try:
+            import tkinter
+            root = tkinter.Tk()
+            root.withdraw()
+            try:
+                return root.clipboard_get()
+            finally:
+                root.destroy()
+        except Exception:
+            return ""
+
+    def start_game(self, use_trained_ai=False, human_color=None, start_fen=None):
         """Start a new game"""
         import chess
         game = self.GameController(self.win, self.clock, use_trained_ai,
-                                   human_color=chess.WHITE if human_color is None else human_color)
+                                   human_color=chess.WHITE if human_color is None else human_color,
+                                   start_fen=start_fen or None)
         game.run()
     
-    def quick_start(self):
+    def quick_start(self, start_fen=None):
         """Quick start for immediate play"""
         print("Quick Start: Loading chess game...")
         
-        game = self.GameController(self.win, self.clock, True)
+        game = self.GameController(self.win, self.clock, True, start_fen=start_fen)
         game.game.ai_enabled = True
         
         print("\nGame Started!")
@@ -160,7 +222,11 @@ class MenuController:
         side = self.choose_side()
         if side is None:
             return
-        game = self.GameController(self.win, self.clock, use_trained_ai=False, human_color=side)
+        fen = self.choose_position()
+        if fen is None:
+            return
+        game = self.GameController(self.win, self.clock, use_trained_ai=False, human_color=side,
+                                   start_fen=fen or None)
         game.game.ai_enabled = True
 
         # Patch the AI's choose_move to use Stockfish directly

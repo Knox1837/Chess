@@ -9,14 +9,14 @@ from ui.display import present
 class GameController:
     """Controls the chess game loop and user input"""
     
-    def __init__(self, win, clock, use_trained_ai=False, human_color=chess.WHITE):
+    def __init__(self, win, clock, use_trained_ai=False, human_color=chess.WHITE, start_fen=None):
         from engine.game.chess_game import ChessGame
         
         self.win = win
         self.clock = clock
         
         # use_trained_ai now just selects the strong AI setting (skill level 4); no model file is needed
-        self.game = ChessGame(strong_ai=use_trained_ai, human_color=human_color)
+        self.game = ChessGame(strong_ai=use_trained_ai, human_color=human_color, start_fen=start_fen)
         
         # Enable AI if requested
         if use_trained_ai:
@@ -65,7 +65,7 @@ class GameController:
             
             elif event.key == pygame.K_r:
                 self.game.go_live()
-                self.game.board.reset()
+                self.game.board.set_fen(self.game.start_fen)
                 self.game.movement.selected_square = None
                 self.game.movement.valid_moves = []
                 print("Board reset")
