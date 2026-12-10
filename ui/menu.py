@@ -12,7 +12,8 @@ def show_menu(win, clock):
         "2. Play vs AI",
         "3. Play vs Stockfish",
         "4. Estimate AI Elo",
-        "5. Exit"
+        "5. Custom Game",
+        "6. Exit"
     ]
     # Key -> value returned to MenuController.run() (the number shown in front of each entry)
     key_to_choice = {
@@ -21,7 +22,8 @@ def show_menu(win, clock):
         pygame.K_3: 3,
         pygame.K_4: 4,
         pygame.K_5: 5,
-        pygame.K_ESCAPE: 5,
+        pygame.K_6: 6,
+        pygame.K_ESCAPE: 6,
     }
     
     while True:
@@ -45,7 +47,7 @@ def show_menu(win, clock):
         
         for event in pygame.event.get():
             if event.type == pygame.QUIT:
-                return 5
+                return 6
             
             if event.type == pygame.KEYDOWN and event.key in key_to_choice:
                 return key_to_choice[event.key]

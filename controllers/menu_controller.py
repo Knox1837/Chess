@@ -61,7 +61,8 @@ class MenuController:
         print("\nInstructions:")
         print("1. Play against the AI (Option 2)")
         print("2. Play vs Stockfish (Option 3)")
-        print("3. Exit (Option 5 or ESC)")
+        print("3. Custom game from any position (Option 5)")
+        print("4. Exit (Option 6 or ESC)")
         print("="*60)
         
         while True:
@@ -85,6 +86,9 @@ class MenuController:
                 self.estimate_elo()
             
             elif choice == 5:
+                self.custom_game()
+
+            elif choice == 6:
                 print("\n Thanks for playing\n")
                 break
         
@@ -119,8 +123,76 @@ class MenuController:
             present()
             self.clock.tick(30)
 
+    def custom_game(self):
+        """Custom game: pick the starting position, then the opponent"""
+        import chess
+        from ui.display import draw_text, present
+        fen = self.choose_position()
+        if fen is None:
+            return
+        lines = ["H  -  Human vs Human", "A  -  Play vs AI", "S  -  Play vs Stockfish", "ESC  -  Back"]
+        while True:
+            mode = None
+            for event in pygame.event.get():
+                if event.type == pygame.QUIT:
+                    pygame.quit()
+                    sys.exit()
+                if event.type == pygame.KEYDOWN:
+                    if event.key == pygame.K_ESCAPE:
+                        return
+                    mode = {pygame.K_h: "h", pygame.K_a: "a", pygame.K_s: "s"}.get(event.key)
+            if mode == "h":
+                self.start_game(use_trained_ai=False, start_fen=fen)
+                return
+            if mode == "a":
+                side = self.choose_side()
+                if side is not None:
+                    self.start_game(use_trained_ai=True, human_color=side, start_fen=fen)
+                    return
+            if mode == "s":
+                self.start_stockfish_game(start_fen=fen)
+                return
+            self.win.fill((30, 30, 30))
+            w = self.win.get_width()
+            draw_text(self.win, "Custom game", 48, (255, 255, 255), (w // 2, 120), bold=True, anchor="midtop")
+            for i, text in enumerate(lines):
+                draw_text(self.win, text, 32, (220, 220, 220), (w // 2, 230 + i * 60), anchor="midtop")
+            present()
+            self.clock.tick(30)
+
     def choose_position(self):
-        """Small screen: type or paste a FEN to start from. Returns the FEN, "" for the standard start, or None for ESC"""
+        """Small screen: standard start, set up the board by hand, or enter a FEN. Returns the FEN, "" for the standard start, or None for ESC"""
+        from ui.display import draw_text, present
+        from ui.editor import edit_position
+        lines = ["S  -  Standard start", "E  -  Set up the board", "F  -  Enter a FEN", "ESC  -  Back"]
+        while True:
+            for event in pygame.event.get():
+                if event.type == pygame.QUIT:
+                    pygame.quit()
+                    sys.exit()
+                if event.type == pygame.KEYDOWN:
+                    if event.key == pygame.K_s:
+                        return ""
+                    if event.key == pygame.K_e:
+                        fen = edit_position(self.win, self.clock)
+                        if fen is not None:
+                            return fen
+                    if event.key == pygame.K_f:
+                        fen = self.enter_fen()
+                        if fen is not None:
+                            return fen
+                    if event.key == pygame.K_ESCAPE:
+                        return None
+            self.win.fill((30, 30, 30))
+            w = self.win.get_width()
+            draw_text(self.win, "Starting position", 48, (255, 255, 255), (w // 2, 120), bold=True, anchor="midtop")
+            for i, text in enumerate(lines):
+                draw_text(self.win, text, 32, (220, 220, 220), (w // 2, 230 + i * 60), anchor="midtop")
+            present()
+            self.clock.tick(30)
+
+    def enter_fen(self):
+        """Small screen: type or paste a FEN. Returns the FEN, "" for the standard start, or None for ESC"""
         import chess
         from ui.display import draw_text, present
         text, error = "", ""
@@ -207,7 +279,7 @@ class MenuController:
         
         game.run()
     
-    def start_stockfish_game(self):
+    def start_stockfish_game(self, start_fen=None):
         """Play directly against Stockfish engine"""
         import chess.engine
         from pathlib import Path
@@ -222,11 +294,8 @@ class MenuController:
         side = self.choose_side()
         if side is None:
             return
-        fen = self.choose_position()
-        if fen is None:
-            return
         game = self.GameController(self.win, self.clock, use_trained_ai=False, human_color=side,
-                                   start_fen=fen or None)
+                                   start_fen=start_fen or None)
         game.game.ai_enabled = True
 
         # Patch the AI's choose_move to use Stockfish directly
