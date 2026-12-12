@@ -489,6 +489,25 @@ int netDense(const float* a0, const float* a1) {
 // Last two layers (32 -> 32 -> 1), shared by the float and the quantized path
 int netTail(float* h1) {
     float h2[32];
+#if defined(__AVX2__)
+    const __m256 zero = _mm256_setzero_ps(), one = _mm256_set1_ps(1.0f);
+    __m256 r0 = _mm256_loadu_ps(net.b3.data()), r1 = _mm256_loadu_ps(net.b3.data() + 8),
+           r2 = _mm256_loadu_ps(net.b3.data() + 16), r3 = _mm256_loadu_ps(net.b3.data() + 24);
+    for (int i = 0; i < 32; ++i) {
+        const __m256 v = _mm256_set1_ps(std::min(1.0f, std::max(0.0f, h1[i])));
+        const float* w = &net.W3[i * 32];
+        r0 = _mm256_add_ps(r0, _mm256_mul_ps(v, _mm256_loadu_ps(w)));
+        r1 = _mm256_add_ps(r1, _mm256_mul_ps(v, _mm256_loadu_ps(w + 8)));
+        r2 = _mm256_add_ps(r2, _mm256_mul_ps(v, _mm256_loadu_ps(w + 16)));
+        r3 = _mm256_add_ps(r3, _mm256_mul_ps(v, _mm256_loadu_ps(w + 24)));
+    }
+    _mm256_storeu_ps(h2, _mm256_min_ps(_mm256_max_ps(r0, zero), one));
+    _mm256_storeu_ps(h2 + 8, _mm256_min_ps(_mm256_max_ps(r1, zero), one));
+    _mm256_storeu_ps(h2 + 16, _mm256_min_ps(_mm256_max_ps(r2, zero), one));
+    _mm256_storeu_ps(h2 + 24, _mm256_min_ps(_mm256_max_ps(r3, zero), one));
+    float out = net.b4;
+    for (int j = 0; j < 32; ++j) out += h2[j] * net.W4[j];
+#else
     std::memcpy(h2, net.b3.data(), sizeof(h2));
     for (int i = 0; i < 32; ++i) {
         const float v = std::min(1.0f, std::max(0.0f, h1[i]));
@@ -498,6 +517,7 @@ int netTail(float* h1) {
     }
     float out = net.b4;
     for (int j = 0; j < 32; ++j) out += std::min(1.0f, std::max(0.0f, h2[j])) * net.W4[j];
+#endif
     int cp = int(out * 400.0f);
     return cp > MAX_CP ? MAX_CP : (cp < -MAX_CP ? -MAX_CP : cp);
 }
@@ -575,8 +595,30 @@ int netDenseQ(const int16_t* a0, const int16_t* a1) {
         act[H + i] = std::min<int16_t>(255, std::max<int16_t>(0, a1[i]));
     }
     float h1[32];
-    for (int j = 0; j < 32; ++j)
-        h1[j] = net.b2[j] + float(dotQ(act, &net.qW2t[size_t(j) * 2 * H], 2 * H)) * (1.0f / (QA * QB));
+    const int n = 2 * H;
+    int j = 0;
+#if defined(__AVX2__)
+    if (n % 16 == 0) {
+        // four output neurons at a time: every activation vector is loaded once and used four times
+        for (; j < 32; j += 4) {
+            const int16_t* w0 = &net.qW2t[size_t(j) * n];
+            __m256i s0 = _mm256_setzero_si256(), s1 = s0, s2 = s0, s3 = s0;
+            for (int i = 0; i < n; i += 16) {
+                const __m256i x = _mm256_loadu_si256((const __m256i*)(act + i));
+                s0 = _mm256_add_epi32(s0, _mm256_madd_epi16(x, _mm256_loadu_si256((const __m256i*)(w0 + i))));
+                s1 = _mm256_add_epi32(s1, _mm256_madd_epi16(x, _mm256_loadu_si256((const __m256i*)(w0 + n + i))));
+                s2 = _mm256_add_epi32(s2, _mm256_madd_epi16(x, _mm256_loadu_si256((const __m256i*)(w0 + 2 * n + i))));
+                s3 = _mm256_add_epi32(s3, _mm256_madd_epi16(x, _mm256_loadu_si256((const __m256i*)(w0 + 3 * n + i))));
+            }
+            const __m256i t = _mm256_hadd_epi32(_mm256_hadd_epi32(s0, s1), _mm256_hadd_epi32(s2, s3));
+            alignas(16) int r[4];
+            _mm_store_si128((__m128i*)r, _mm_add_epi32(_mm256_castsi256_si128(t), _mm256_extracti128_si256(t, 1)));
+            for (int k = 0; k < 4; ++k) h1[j + k] = net.b2[j + k] + float(r[k]) * (1.0f / (QA * QB));
+        }
+    }
+#endif
+    for (; j < 32; ++j)
+        h1[j] = net.b2[j] + float(dotQ(act, &net.qW2t[size_t(j) * n], n)) * (1.0f / (QA * QB));
     return netTail(h1);
 }
 

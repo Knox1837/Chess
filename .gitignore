@@ -31,3 +31,7 @@ env/
 *.egg-info/
 .pytest_cache/
 *.log
+# retired and experimental networks kept locally (only nnue.npz is committed)
+engine/models/saved/nnue_*.npz
+engine/models/saved/nnue_*.bin
+engine/models/saved/try/

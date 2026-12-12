@@ -10,8 +10,8 @@ An optional neural-network evaluator trained on Lichess data is included but off
 - **Thinks on your time:** in the strong setting the engine keeps searching while you choose your move (pondering).
 - **Multi-threaded search and an opening book:** in the strong setting the engine searches with several threads
   (a quarter of your logical CPUs by default) and plays its first moves from an opening book.
-- **Strength:** about **2800-2900** against Stockfish limited to a given Elo with a 10 s + 0.1 s game clock, and
-  roughly 2600-2650 at a fixed 0.1 s per move
+- **Strength:** about **2800-2900** against Stockfish limited to a given Elo with a 10 s + 0.1 s game clock (latest
+  run: ~2916), and roughly 2600-2650 at a fixed 0.1 s per move (latest run: ~2647)
   (benchmark games against Stockfish, see [Strength](#strength)). Search improvements since the first
   measurements gained much more in head-to-head matches (see [Comparing engine versions](#comparing-engine-versions))
   than they show against Stockfish.
@@ -188,6 +188,10 @@ used to check that.
 ## Strength
 
 **Current estimate against Stockfish limited to a given Elo (single-threaded):**
+
+Latest measurement (December 2026, hand-written evaluation, default settings, 100 games per level): **~2916** with a
+10 s + 0.1 s clock (3190 level: 7W 27D 66L, ~2955) and **~2647** at a fixed 0.1 s per move (3000 level: 4W 17D 79L,
+~2662). Both sit inside the ranges below, which stay the headline figures because single runs vary by +/-40-65 Elo.
 
 - **About 2800-2900 (centre ~2850) with a game clock of 10 s + 0.1 s per move** for both sides. This is the engine
   as it actually plays: it plans its own time per move (about 230 ms on average here) and uses time management.
@@ -397,8 +401,8 @@ Results so far (300 games at 0.1 s per move unless noted; positive = the first o
 | `LMR=1` alone vs the older build | -7 | [-42, +28] | off |
 | `LMR=1 HistMalus=1 HistLMR=1` vs `HistMalus=0` | +19 | [-15, +53] | worse than `HistMalus` alone, so `LMR` and `HistLMR` stay off |
 
-Ideas not done yet: tuning the search margins after the evaluation change, endgame tablebases, a smaller or
-incrementally updated neural network.
+Ideas not done yet: tuning the search margins after the evaluation change, endgame tablebases, self-play training data
+for the neural network (see What a large upgrade needs).
 
 ## Training the neural network
 
@@ -422,6 +426,8 @@ pip install zstandard torch
    ```bash
    python train_nnue.py train --epochs 40
    python train_nnue.py train --data engine/data/processed/nnue engine/data/processed/nnue2 --hidden 128
+   python train_nnue.py train --data engine/data/processed/nnue_full --hidden 64     # shipped settings (prepare it with --max-positions 20000000 --out engine/data/processed/nnue_full)
+   # other options: --wd (weight decay), --mirror (augmentation, no gain so far)
    ```
 4. Check it:
    ```bash
@@ -433,13 +439,48 @@ pip install zstandard torch
    the network against the hand-written eval; `--nn-time-factor` gives the network extra time.
 
 **Current status:** the network is a more accurate evaluator than the hand-written one on held-out
-positions (loss about 0.0062 vs 0.0135, typical error 92 cp vs 144 cp), but it is much slower per node in
-the C++ engine, so the hand-written evaluation plays stronger at equal thinking time. The network is
-therefore **off by default**, and the strength figures above are for the hand-written evaluation. To try
-the network, create the AI with `ChessAI(skill_level=4, use_nnue=True)`; the C++ engine reads a `nnue.bin`
-that is generated next to `nnue.npz` on first use. The C++ engine now updates the network's first layer incrementally with int16 arithmetic (AVX2), which
-makes it about 2x faster per node, but it still plays weaker than the hand-written evaluation (about -100 Elo
-at equal search depth in a 200-game test), so it would need far more training data before it can win.
+positions (loss about 0.0064 vs 0.0140, typical error 94 cp vs 146 cp for the hidden-256 network), but it costs
+more per node, so at equal thinking time it only draws level with the hand-written evaluation. It is therefore
+**off by default**, and the strength figures above are for the hand-written evaluation. To try the network, create
+the AI with `ChessAI(skill_level=4, use_nnue=True)`; the C++ engine reads a `nnue.bin` that is generated next to
+`nnue.npz` on first use. The engine updates the first layer incrementally with int16 arithmetic (AVX2).
+
+The shipped `nnue.npz` (hidden 64) was trained on 17.4M positions (the whole prepared Lichess file, 30 epochs, about
+5 minutes on a laptop GPU). Hidden size trades accuracy for speed, and at equal time the speed decides. Against the
+hand-written evaluation at 0.1 s per move (300 games):
+
+| Hidden size | Held-out loss | Elo vs hand-written evaluation | 95% interval |
+|---|---|---|---|
+| 256 | 0.00625 | -120 | [-161, -83] |
+| 128 | 0.00659 | -50 | [-89, -13] |
+| 64 | 0.00705 | -8 | [-44, +27] (parity) |
+
+At equal search depth 6 the 256 network ties the hand-written evaluation (+3 [-43, +50]) and beat the earlier 256
+network, trained on 7.6M positions, by +102 [+56, +151]. The other networks from these tests are not
+in the repository (retrain them with `--hidden 256` or `--hidden 128`). The engine's default strength was not changed by this work: a build with these changes scored -8
+[-42, +26] against the build before them (hand-written evaluation both sides, 0.1 s per move), and the Stockfish
+benchmark gave about 2647 (fixed 0.1 s per move) and about 2916 (10 s + 0.1 s clock).
+
+Things that did **not** help: more data of the same kind (7.6M -> 17.4M positions gave only a 7% lower loss),
+left-right mirror augmentation (`train --mirror`: 0.00715 vs 0.00705 at hidden 64, 0.00662 vs 0.00659 at hidden 128), and
+vectorising the dense layers (faster in `nnuebench`, but -13 Elo [-46, +20] in games).
+
+### What a large upgrade needs
+
+The network is limited by what it is taught and by its speed, not by the amount of Lichess data. To make it clearly
+stronger than the hand-written evaluation (and so worth turning on), one of these is needed:
+
+1. **Labels from this engine's own play.** The Lichess labels are deep Stockfish evaluations, which is not what this
+   search needs (the same mismatch made unbounded eval tuning fail, see Tuning the evaluation). Generate positions by
+   self-play at a short fixed depth, label each with the search score blended with the final game result, and
+   train on that, repeating with the new network (the approach used by Stockfish and Leela-style NNUE training). Millions of
+   positions means hours of self-play, so it needs a data-generation command that does not exist yet.
+2. **A faster network.** Cost per node is what holds the larger, more accurate networks back. Options: a bigger first
+   layer with a sparser output, int8 weights and activations with AVX2 `maddubs`, and skipping zero activations.
+   Re-measure with `nnuebench` and `match_engines.py` at equal time, never at equal depth.
+
+Judge any new network by the `match_engines.py` command in this section at 0.1 s per move (300 games shows +-35 Elo;
+1000 games +-20), not by held-out loss.
 
 ## Project layout
 

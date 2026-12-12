@@ -149,6 +149,14 @@ def build_model(H):
 
     return NNUEv2()
 
+def mirror_files(x):
+    """Flip every position left-right (a<->h): reverse the bits inside each byte of the int64 bitboards.
+    Castling rights are not network inputs, so a mirrored position is as valid as the original."""
+    m1, m2, m4 = 0x5555555555555555, 0x3333333333333333, 0x0F0F0F0F0F0F0F0F
+    x = ((x >> 1) & m1) | ((x & m1) << 1)
+    x = ((x >> 2) & m2) | ((x & m2) << 2)
+    return ((x >> 4) & m4) | ((x & m4) << 4)
+
 def cmd_train(a):
     import numpy as np
     import torch
@@ -182,7 +190,7 @@ def cmd_train(a):
 
     H = a.hidden
     model = build_model(H).to(dev)
-    opt = torch.optim.AdamW(model.parameters(), lr=a.lr, weight_decay=1e-5)
+    opt = torch.optim.AdamW(model.parameters(), lr=a.lr, weight_decay=a.wd)
     steps_per_epoch = math.ceil(len(train_idx) / a.batch)
     total = steps_per_epoch * a.epochs
     warm = min(300, total // 10)
@@ -213,6 +221,9 @@ def cmd_train(a):
         run = 0.0
         for i in range(0, len(p), a.batch):
             x, y = batch(p[i:i + a.batch])
+            if a.mirror:                             # augmentation: mirror a random half of the batch
+                flip = torch.rand(len(y), device=x.device) < 0.5
+                x = torch.where(flip[:, None], mirror_files(x), x)
             loss = ((torch.sigmoid(model(x)) - y) ** 2).mean()
             opt.zero_grad(set_to_none=True)
             loss.backward()
@@ -371,6 +382,9 @@ def main():
     p.add_argument("--batch", type=int, default=16384)
     p.add_argument("--hidden", type=int, default=256)
     p.add_argument("--lr", type=float, default=1e-3)
+    p.add_argument("--wd", type=float, default=1e-5, help="AdamW weight decay")
+    p.add_argument("--mirror", action=argparse.BooleanOptionalAction, default=False,
+                   help="left-right mirror augmentation (off by default; no gain in tests at hidden 64 and 128)")
     p.set_defaults(fn=cmd_train)
 
     p = sub.add_parser("match", help="play the new network against the hand-written eval")

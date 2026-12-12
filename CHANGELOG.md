@@ -23,6 +23,10 @@
 - Eight extra evaluation terms (pawn structure, outposts, pawn threats and others) are in the code with weight 0:
   fitted weights showed no measurable gain.
 
+- Retrained the experimental network on 17.4M positions and shrank it to 64 hidden units: it now matches the
+  hand-written evaluation at equal time (-8 Elo, interval -44 to +27), so it stays off. Faster dense layers in the
+  quantized evaluation (no measurable Elo change).
+
 ### Tools
 - `match_engines.py`: `--depth` (fixed-depth matches) and a match no longer aborts when an engine fails to quit.
 - `tune_eval.py`: `--only-extra` and `--start` options.
