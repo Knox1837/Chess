@@ -9,10 +9,20 @@ from engine.ai.chess_ai import ChessAI, default_threads
 from ui.game_ui import ROWS_VISIBLE, load_piece_images, draw_board, draw_pieces, draw_status, draw_highlights, draw_coordinates, draw_move_list, move_list_max_scroll, draw_review_banner, panel_buttons, panel_move_at
 from utils.config import *
 
+def make_board(fen=None):
+    """Board for a start FEN. Castling goes in Chess960 mode (king takes own rook) when the position needs it: a castling-eligible king off the e-file or a castling rook off the a/h-file."""
+    board = chess.Board(fen) if fen else chess.Board()
+    for color, home in ((chess.WHITE, chess.E1), (chess.BLACK, chess.E8)):
+        rooks = board.castling_rights & board.occupied_co[color] & (chess.BB_RANK_1 if color else chess.BB_RANK_8)
+        if rooks and (board.king(color) != home or rooks & ~(chess.BB_A1 | chess.BB_H1 | chess.BB_A8 | chess.BB_H8)):
+            return chess.Board(fen, chess960=True)
+    return board
+
+
 class ChessGame:
     """Main chess game logic"""
     def __init__(self, strong_ai=False, human_color=chess.WHITE, start_fen=None):
-        self.board = chess.Board(start_fen) if start_fen else chess.Board()
+        self.board = make_board(start_fen)
         self.start_fen = self.board.fen()        # 'R' resets to this position
         self.selected_square = None
         self.valid_moves = []

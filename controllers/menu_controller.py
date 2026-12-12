@@ -62,7 +62,8 @@ class MenuController:
         print("1. Play against the AI (Option 2)")
         print("2. Play vs Stockfish (Option 3)")
         print("3. Custom game from any position (Option 5)")
-        print("4. Exit (Option 6 or ESC)")
+        print("4. Chess960 (Option 6)")
+        print("5. Exit (Option 7 or ESC)")
         print("="*60)
         
         while True:
@@ -83,12 +84,15 @@ class MenuController:
                 self.start_stockfish_game()
 
             elif choice == 4:
-                self.estimate_elo()
-            
+                self.chess960_game()
+
             elif choice == 5:
                 self.custom_game()
 
             elif choice == 6:
+                            self.estimate_elo()
+                        
+            elif choice == 7:
                 print("\n Thanks for playing\n")
                 break
         
@@ -123,11 +127,20 @@ class MenuController:
             present()
             self.clock.tick(30)
 
-    def custom_game(self):
-        """Custom game: pick the starting position, then the opponent"""
+    def chess960_game(self):
+        """Chess960: a random start position, then pick the opponent"""
+        import random
+        import chess
+        n = random.randrange(960)
+        print(f"Chess960 position #{n}")
+        self.custom_game(chess.Board.from_chess960_pos(n).fen(), title=f"Chess960 #{n}")
+
+    def custom_game(self, fen=None, title="Custom game"):
+        """Custom game: pick the starting position (unless given), then the opponent"""
         import chess
         from ui.display import draw_text, present
-        fen = self.choose_position()
+        if fen is None:
+            fen = self.choose_position()
         if fen is None:
             return
         lines = ["H  -  Human vs Human", "A  -  Play vs AI", "S  -  Play vs Stockfish", "ESC  -  Back"]
@@ -154,17 +167,19 @@ class MenuController:
                 return
             self.win.fill((30, 30, 30))
             w = self.win.get_width()
-            draw_text(self.win, "Custom game", 48, (255, 255, 255), (w // 2, 120), bold=True, anchor="midtop")
+            draw_text(self.win, title, 48, (255, 255, 255), (w // 2, 120), bold=True, anchor="midtop")
             for i, text in enumerate(lines):
                 draw_text(self.win, text, 32, (220, 220, 220), (w // 2, 230 + i * 60), anchor="midtop")
             present()
             self.clock.tick(30)
 
     def choose_position(self):
-        """Small screen: standard start, set up the board by hand, or enter a FEN. Returns the FEN, "" for the standard start, or None for ESC"""
+        """Small screen: standard start, Chess960, set up the board by hand, or enter a FEN. Returns the FEN, "" for the standard start, or None for ESC"""
+        import random
+        import chess
         from ui.display import draw_text, present
         from ui.editor import edit_position
-        lines = ["S  -  Standard start", "E  -  Set up the board", "F  -  Enter a FEN", "ESC  -  Back"]
+        lines = ["S  -  Standard start", "9  -  Chess960 (random start)", "E  -  Set up the board", "F  -  Enter a FEN", "ESC  -  Back"]
         while True:
             for event in pygame.event.get():
                 if event.type == pygame.QUIT:
@@ -173,6 +188,10 @@ class MenuController:
                 if event.type == pygame.KEYDOWN:
                     if event.key == pygame.K_s:
                         return ""
+                    if event.key in (pygame.K_9, pygame.K_KP9):
+                        n = random.randrange(960)
+                        print(f"Chess960 position #{n}")
+                        return chess.Board.from_chess960_pos(n).fen()
                     if event.key == pygame.K_e:
                         fen = edit_position(self.win, self.clock)
                         if fen is not None:

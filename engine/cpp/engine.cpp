@@ -612,6 +612,7 @@ struct Options {
     int timeMax = 300;      // hard limit for one move as % of the planned time (time management only)
     int moveOverhead = 30;  // ms kept in reserve per move for communication delay
     int see = 2;            // static exchange evaluation: 1 = order captures by it, 2 = also skip losing captures in quiescence
+    bool chess960 = false;  // UCI_Chess960: castling is written as "king takes own rook" and positions use X-FEN / Shredder-FEN
 } opts;
 
 // Late move reduction table: grows with depth and move number
@@ -1164,7 +1165,7 @@ class Search {
         } else o << "cp " << score;
         o << " nodes " << nodes << " nps " << uint64_t(nodes / std::max(secs, 1e-3))
           << " time " << int(secs * 1000);
-        if (pv.move() != 0) o << " pv " << uci::moveToUci(pv);
+        if (pv.move() != 0) o << " pv " << uci::moveToUci(pv, opts.chess960);
         emit(o.str());
     }
 
@@ -1328,18 +1329,18 @@ void doGo(Board board, int depth, double movetime, bool hasTime, int noise, doub
         helperStop = true;
         for (auto& t : pool) t.join();
     }
-    emit("bestmove " + uci::moveToUci(best));
+    emit("bestmove " + uci::moveToUci(best, opts.chess960));
 }
 
 void setPosition(std::istringstream& in) {
     std::string tok;
     in >> tok;
     Board b;
-    if (tok == "startpos") b = Board();
+    if (tok == "startpos") b = Board(constants::STARTPOS, opts.chess960);
     else if (tok == "fen") {
         std::string fen, part;
         while (in >> part && part != "moves") fen += part + " ";
-        b = Board(fen);
+        b = Board(fen, opts.chess960);
         tok = part;
     }
     if (tok != "moves") in >> tok;
@@ -1395,6 +1396,7 @@ int main() {
         if (cmd == "uci") {
             emit("id name PyChessCpp 1.0\nid author you\n"
                  "option name Hash type spin default 64 min 1 max 4096\n"
+                 "option name UCI_Chess960 type check default false\n"
                  "option name UseNNUE type check default true\n"
                  "option name IIR type spin default 4 min 0 max 12\n"
                  "option name ContHist type spin default 1 min 0 max 1\n"
@@ -1429,7 +1431,8 @@ int main() {
             std::getline(in, value);
             while (!value.empty() && value[0] == ' ') value.erase(0, 1);
             if (name == "Hash") { joinSearch(); opts.hashMB = std::max(1, std::stoi(value)); resizeTT(opts.hashMB); }
-            else if (name == "UseNNUE") opts.useNNUE = (value == "true" || value == "1");
+            else if (name == "UCI_Chess960") opts.chess960 = (value == "true" || value == "1");
+            else if (name == "UseNNUE")opts.useNNUE = (value == "true" || value == "1");
             else if (name == "IIR") opts.iir = std::min(12, std::max(0, std::stoi(value)));
             else if (name == "ContHist") opts.contHist = std::stoi(value) != 0;
             else if (name == "NNUECheck") opts.nnueCheck = (value == "true" || value == "1");

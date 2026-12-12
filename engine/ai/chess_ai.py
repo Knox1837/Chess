@@ -736,7 +736,7 @@ class ChessAI:
 
     def _book_move(self, board):
         """A move from the opening book (instant), or None when out of book."""
-        if self.book is None or board.fullmove_number > BOOK_MAX_MOVE:
+        if self.book is None or board.chess960 or board.fullmove_number > BOOK_MAX_MOVE:
             return None
         move = self.book.pick(board)
         if move is None or move not in board.legal_moves:
@@ -752,7 +752,7 @@ class ChessAI:
         booked = self._book_move(board)
         if booked is not None:
             return booked
-        if self.cpp is not None:
+        if self.cpp is not None and (not board.chess960 or "UCI_Chess960" in self.cpp.options):   # an engine built before Chess960 support can't castle correctly
             try:
                 return self._cpp_choose(board)
             except Exception as e:
