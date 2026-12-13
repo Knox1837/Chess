@@ -654,6 +654,8 @@ struct Options {
     int timeManage = 1;     // with a game clock: spend more time when the best move or score is unstable, less when stable
     int timeMax = 300;      // hard limit for one move as % of the planned time (time management only)
     int moveOverhead = 30;  // ms kept in reserve per move for communication delay
+    int probCut = 0;        // ProbCut margin in cp above beta (0 = off; 200 measured about -17 Elo over 1000 games at 5+0.05)
+    int seePrune = 1;       // SEE pruning of losing captures and quiets in the main search at low depth (0 = off)
     int see = 2;            // static exchange evaluation: 1 = order captures by it, 2 = also skip losing captures in quiescence
     bool chess960 = false;  // UCI_Chess960: castling is written as "king takes own rook" and positions use X-FEN / Shredder-FEN
 } opts;
@@ -1097,6 +1099,29 @@ class Search {
             }
         }
 
+        // ProbCut: a capture that still beats beta + margin after a shallower search will very likely beat beta at full depth
+        if (opts.probCut && !pvNode && !inCheck && !isExcl && depth >= 5 && std::abs(beta) < MATE - 1000) {
+            if (!haveEval) { staticEval = evalPos(ply); haveEval = true; }
+            const int probBeta = beta + opts.probCut;
+            if (!(ttHit && tt.depth >= depth - 3 && fromTT(tt.score, ply) < probBeta)) {
+                Movelist pml;
+                movegen::legalmoves<movegen::MoveGenType::CAPTURE>(pml, bd);
+                Scored pmv[256];
+                const int pn = orderMoves(pml, pmv, ttMove, ply);
+                for (int i = 0; i < pn; ++i) {
+                    pickBest(pmv, pn, i);
+                    const Move m = pmv[i].m;
+                    if (m.typeOf() == Move::PROMOTION || !seeGe(m, probBeta - staticEval)) continue;
+                    doMove(m, ply);
+                    int s = -qsearch(-probBeta, -probBeta + 1, ply + 1, 0);
+                    if (s >= probBeta) s = -negamax(depth - 4, -probBeta, -probBeta + 1, ply + 1, true);
+                    bd.unmakeMove(m);
+                    if (stopped) return 0;
+                    if (s >= probBeta) return s;
+                }
+            }
+        }
+
         // Internal iterative reduction: with no hash move the ordering is poor, so spend one ply less here
         if (opts.iir && depth >= opts.iir && !inCheck && ttMove.move() == 0) --depth;
 
@@ -1133,6 +1158,10 @@ class Search {
             const int ext = (singExt && m == ttMove) ? 1 : 0;
             const bool quiet = !bd.isCapture(m) && m.typeOf() != Move::PROMOTION;
             const int mslot = opts.contHist ? slotOf(m) : 0;   // before the move is made
+            // SEE pruning: skip moves that lose too much material on the destination square
+            if (opts.seePrune && i > 0 && !pvNode && !inCheck && depth <= 6 && best > -MATE + 1000 &&
+                m.typeOf() != Move::PROMOTION && !seeGe(m, quiet ? -60 * depth : -100 * depth))
+                continue;
             doMove(m, ply);
             // Futility and late-move pruning of quiet moves (never in check, never when giving check)
             if (i > 0 && quiet && !pvNode && !inCheck && best > -MATE + 1000 && !bd.inCheck()) {
@@ -1477,6 +1506,8 @@ int main() {
                  "option name HistMalus type spin default 1 min 0 max 1\n"
                  "option name HistLMR type spin default 0 min 0 max 1\n"
                  "option name SEE type spin default 2 min 0 max 2\n"
+                 "option name SEEPrune type spin default 1 min 0 max 1\n"
+                 "option name ProbCut type spin default 0 min 0 max 1000\n"
                  "option name NullEval type spin default 0 min 0 max 1\n"
                  "option name NullDepth type spin default 0 min 0 max 1\n"
                  "option name Aspiration type spin default 25 min 0 max 200\n"
@@ -1510,6 +1541,8 @@ int main() {
             else if (name == "LMR") opts.lmr = std::min(2, std::max(0, std::stoi(value)));
             else if (name == "HistMalus") opts.histMalus = std::stoi(value) != 0;
             else if (name == "HistLMR") opts.histLmr = std::stoi(value) != 0;
+            else if (name == "ProbCut") opts.probCut = std::min(1000, std::max(0, std::stoi(value)));
+            else if (name == "SEEPrune") opts.seePrune = std::stoi(value) != 0;
             else if (name == "SEE") opts.see = std::min(2, std::max(0, std::stoi(value)));
             else if (name == "NullEval") opts.nullEval = std::stoi(value) != 0;
             else if (name == "NullDepth") opts.nullDepth = std::stoi(value) != 0;
