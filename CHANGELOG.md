@@ -27,6 +27,14 @@
   hand-written evaluation at equal time (-8 Elo, interval -44 to +27), so it stays off. Faster dense layers in the
   quantized evaluation (no measurable Elo change).
 
+- Singular extensions (new `Singular` option, on by default): the hash move is searched one ply deeper when a
+  reduced search that skips it shows every other move is clearly worse. +22 and +23 Elo in two 1000-game
+  self-play matches on different openings (intervals +4 to +41 and +5 to +42).
+- Internal iterative reduction now starts at depth 6 (was 4): +19 Elo in a 1000-game self-play match (interval
+  +1 to +38), +22 in an earlier 400-game one. Also tested without a gain: `RFP` 50/120, `FP` 80/170,
+  `Aspiration` 12/50, `IIR` 2.
+- Both changes together: +35 Elo against the previous build in a 1000-game self-play match (interval +17 to +53).
+
 ### Tools
 - `match_engines.py`: `--depth` (fixed-depth matches) and a match no longer aborts when an engine fails to quit.
 - `tune_eval.py`: `--only-extra` and `--start` options.

@@ -635,7 +635,8 @@ int evalNetQ(const Board& bd) {
 struct Options {
     int hashMB = 64;
     bool useNNUE = true;
-    int iir = 4;            // internal iterative reduction: searched 1 ply less at nodes without a hash move, from this depth (0 = off)
+    int singular = 1;      // singular extensions: extend the hash move by 1 ply when a reduced search shows all other moves are clearly worse (0 = off)
+    int iir = 6;         // internal iterative reduction: searched 1 ply less at nodes without a hash move, from this depth (0 = off)
     int contHist = 1;       // countermove move + 1-ply continuation history for quiet move ordering (0 = off)
     bool nnueCheck = false;   // debug: compare the incremental NNUE value with a full rebuild at every evaluation
     int noise = 0;
@@ -715,6 +716,7 @@ class Search {
     Clock::time_point deadline;
     bool timed = false;
     Move killers[MAX_PLY + 2][2];
+    Move excluded[MAX_PLY + 2];      // move skipped at this ply during a singular-extension verification search (none otherwise)
     int history[2][64][64];
     // Countermove + continuation history, indexed by the previous move's (piece, to-square) slot = piece * 64 + to
     static constexpr int SLOTS = 12 * 64;
@@ -865,6 +867,7 @@ class Search {
         for (int& v : prevSlot) v = -1;
         for (int& v : evalStack) v = NO_EVAL;
         for (auto& k : killers) k[0] = k[1] = Move();
+        for (Move& x : excluded) x = Move();
     }
 
     bool timeUp() {
@@ -1048,9 +1051,10 @@ class Search {
         const uint64_t eData = e.data.load(std::memory_order_relaxed);
         const TTData tt = ttUnpack(eData);
         const bool ttHit = (eKey ^ eData) == key;
+        const bool isExcl = excluded[ply].move() != 0;   // inside a singular verification search: this node must not use or write the table
         if (ttHit) {
             ttMove = Move(tt.move);
-            if (tt.depth >= depth) {
+            if (tt.depth >= depth && !isExcl) {
                 const int s = fromTT(tt.score, ply);
                 if (tt.flag == 0) return s;
                 if (tt.flag == 1 && s > alpha) alpha = s;
@@ -1096,6 +1100,21 @@ class Search {
         // Internal iterative reduction: with no hash move the ordering is poor, so spend one ply less here
         if (opts.iir && depth >= opts.iir && !inCheck && ttMove.move() == 0) --depth;
 
+        // Singular extension: if the hash move (from a deep enough search, score a lower bound or exact) is much better than every other move, found by a reduced search that skips it, then it is the only good move: look 1 ply deeper
+        int singExt = 0;
+        if (opts.singular && ply > 0 && depth >= 8 && !isExcl && !inCheck && ttHit && ttMove.move() != 0 &&
+            tt.flag != 2 && tt.depth >= depth - 3) {
+            const int ttScore = fromTT(tt.score, ply);
+            if (std::abs(ttScore) < MATE - 1000) {
+                const int sBeta = ttScore - 2 * depth;
+                excluded[ply] = ttMove;
+                const int s = negamax((depth - 1) / 2, sBeta - 1, sBeta, ply, false);
+                excluded[ply] = Move();
+                if (stopped) return 0;
+                if (s < sBeta) singExt = 1;
+            }
+        }
+
         Movelist ml;
         movegen::legalmoves(ml, bd);
         if (ml.empty()) return inCheck ? -MATE + ply : 0;
@@ -1110,6 +1129,8 @@ class Search {
         for (int i = 0; i < n; ++i) {
             pickBest(mv, n, i);
             const Move m = mv[i].m;
+            if (isExcl && m == excluded[ply]) continue;
+            const int ext = (singExt && m == ttMove) ? 1 : 0;
             const bool quiet = !bd.isCapture(m) && m.typeOf() != Move::PROMOTION;
             const int mslot = opts.contHist ? slotOf(m) : 0;   // before the move is made
             doMove(m, ply);
@@ -1126,7 +1147,7 @@ class Search {
             }
             int score;
             if (i == 0) {
-                score = -negamax(depth - 1, -beta, -alpha, ply + 1, true);
+                score = -negamax(depth - 1 + ext, -beta, -alpha, ply + 1, true);
             } else {
                 int red = 0;
                 if (opts.lmr) {
@@ -1145,9 +1166,9 @@ class Search {
                     }
                 } else if (depth >= 3 && i >= 4 && quiet && !inCheck && !bd.inCheck())
                     red = (i >= 10 && depth >= 5) ? 2 : 1;
-                score = -negamax(depth - 1 - red, -alpha - 1, -alpha, ply + 1, true);
+                score = -negamax(depth - 1 + ext - red, -alpha - 1, -alpha, ply + 1, true);
                 if (score > alpha && (red || score < beta))
-                    score = -negamax(depth - 1, -beta, -alpha, ply + 1, true);
+                    score = -negamax(depth - 1 + ext, -beta, -alpha, ply + 1, true);
             }
             bd.unmakeMove(m);
             if (stopped) return 0;
@@ -1187,6 +1208,7 @@ class Search {
             if (quiet && nq < 64) quiets[nq++] = m;
         }
 
+        if (isExcl) return best;     // verification search: nothing to store (best is -INF if the excluded move was the only one)
         const uint8_t flag = best <= origAlpha ? 2 : (best >= beta ? 1 : 0);
         if (!ttHit || depth >= tt.depth) {
             const uint64_t d = ttPack(toTT(best, ply), depth, flag, bestMove.move());
@@ -1440,7 +1462,8 @@ int main() {
                  "option name Hash type spin default 64 min 1 max 4096\n"
                  "option name UCI_Chess960 type check default false\n"
                  "option name UseNNUE type check default true\n"
-                 "option name IIR type spin default 4 min 0 max 12\n"
+                 "option name Singular type spin default 1 min 0 max 1\n"
+                 "option name IIR type spin default 6 min 0 max 12\n"
                  "option name ContHist type spin default 1 min 0 max 1\n"
                  "option name NNUECheck type check default false\n"
                  "option name EvalFile type string default <empty>\n"
@@ -1475,6 +1498,7 @@ int main() {
             if (name == "Hash") { joinSearch(); opts.hashMB = std::max(1, std::stoi(value)); resizeTT(opts.hashMB); }
             else if (name == "UCI_Chess960") opts.chess960 = (value == "true" || value == "1");
             else if (name == "UseNNUE")opts.useNNUE = (value == "true" || value == "1");
+            else if (name == "Singular") opts.singular = std::stoi(value) != 0;
             else if (name == "IIR") opts.iir = std::min(12, std::max(0, std::stoi(value)));
             else if (name == "ContHist") opts.contHist = std::stoi(value) != 0;
             else if (name == "NNUECheck") opts.nnueCheck = (value == "true" || value == "1");
