@@ -4,6 +4,7 @@ Piece movement and dragging logic
 import pygame
 import chess
 from utils.config import *
+from ui.sounds import play_move_sound
 
 PROMOTION_CHOICES = [chess.QUEEN, chess.KNIGHT, chess.ROOK, chess.BISHOP]
 
@@ -46,7 +47,9 @@ class ChessMovement:
         if len(moves) > 1 and any(m.promotion for m in moves):
             self.promotion = (moves[0].from_square, to_square, self.board.turn)
             return 'picker'
+        capture = self.board.is_capture(moves[0])
         self.board.push(moves[0])
+        play_move_sound(capture)
         return 'moved'
 
     def promotion_boxes(self):
@@ -72,7 +75,9 @@ class ChessMovement:
         from_sq, to_sq, _ = self.promotion
         move = chess.Move(from_sq, to_sq, promotion=piece_type)
         if move in self.board.legal_moves:
+            capture = self.board.is_capture(move)
             self.board.push(move)
+            play_move_sound(capture)
         self.cancel_promotion()
 
     def draw_promotion_picker(self, win, piece_images):

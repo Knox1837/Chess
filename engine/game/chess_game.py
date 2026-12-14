@@ -4,6 +4,7 @@ Main chess game logic
 import chess
 import pygame
 import threading
+from ui.sounds import play_move_sound
 from engine.game.piece_movement import ChessMovement
 from engine.ai.chess_ai import ChessAI, default_threads
 from ui.game_ui import ROWS_VISIBLE, load_piece_images, draw_board, draw_pieces, draw_status, draw_highlights, draw_coordinates, draw_move_list, move_list_max_scroll, draw_review_banner, panel_buttons, panel_move_at
@@ -269,7 +270,9 @@ class ChessGame:
                 self.ai_move_result = None
                 self.ai_thinking = False
                 if move_result:
+                    capture = self.board.is_capture(move_result['move'])
                     self.board.push(move_result['move'])
+                    play_move_sound(capture)
                     eval_str = move_result.get('eval_display') or f"{move_result['eval']:.2f}"
                     print(f"AI plays: {move_result['move_san']} (eval: {eval_str})")
                 self.movement.selected_square = None
