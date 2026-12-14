@@ -175,9 +175,11 @@ show `eval: book`. It is not a Stockfish evaluation.
 | `MoveOverhead` | 30 | milliseconds kept in reserve per move for communication delay |
 | `Threads` | 1 | search threads (Lazy SMP); the game sets this itself for the strong setting |
 | `SEE` | 2 | static exchange evaluation: 1 = order captures by it (losing captures last), 2 = also skip losing captures in quiescence, 0 = off |
+| `SEEPrune` | 1 | in the main search at depth 6 or less, skip non-PV moves that lose too much material by static exchange evaluation (100 cp per ply for captures, 60 for quiet moves), 0 = off |
+| `ProbCut` | 0 | ProbCut margin in cp above beta, 0 = off (it measured -17 Elo at 200 and nothing provable at 350, so it stays off) |
 | `LMR` | 2 | late-move reductions: 0 = the older fixed 1-2 ply reductions, 1 = log table, 2 = log table adjusted for improving positions, killer moves and history |
 | `ContHist` | 1 | countermove move and continuation history for quiet-move ordering, 0 = off |
-| `IIR` | 4 | internal iterative reduction: search one ply less at nodes with no hash move, from this depth (0 = off) |
+| `IIR` | 6 | internal iterative reduction: search one ply less at nodes with no hash move, from this depth (0 = off) |
 | `HistLMR` | 0 | reduce moves with a good history score less (only has an effect with `LMR=1`) |
 
 Every search change is behind an option, so a build can be compared against itself with the option switched
@@ -380,6 +382,17 @@ Reading the result: if the interval still contains 0 the change is not proven. A
 difference of 30-50 Elo, and 1000+ games are needed for 10-20 Elo. Compare only runs made with the same
 `--movetime` or `--tc`.
 
+**Stopping early with SPRT.** `--sprt ELO0 ELO1` stops the match as soon as the result is clear, and `--games`
+becomes the upper limit. It tests "A is ELO0 stronger" (H0) against "A is ELO1 stronger" (H1) with error rates
+`--alpha` and `--beta` (default 0.05), using pair results (both colours of one opening) as fishtest does. It prints the
+running log-likelihood ratio (LLR) and its bounds with every game, and ends with H1 accepted (keep the change), H0
+accepted (drop it), "inconclusive" (the `--games` limit was reached) or "stopped early" (Ctrl+C, which still prints the
+summary of the finished games). A clearly bad change stops within a few hundred games.
+
+```powershell
+python match_engines.py --a engine\bin\chess_engine.exe --b engine\bin\chess_engine.exe --a-opt SEEPrune=1 --b-opt SEEPrune=0 --movetime 0.1 --concurrency 4 --sprt 0 5 --games 1500
+```
+
 Results so far (300 games at 0.1 s per move unless noted; positive = the first option is stronger):
 
 | Test | Elo difference | 95% interval | Decision |
@@ -400,6 +413,15 @@ Results so far (300 games at 0.1 s per move unless noted; positive = the first o
 | `Threads=4` vs 1 (200 games, 2 games at once) | +106 | [+62, +153] | the game uses several threads in the strong setting |
 | `LMR=1` alone vs the older build | -7 | [-42, +28] | off |
 | `LMR=1 HistMalus=1 HistLMR=1` vs `HistMalus=0` | +19 | [-15, +53] | worse than `HistMalus` alone, so `LMR` and `HistLMR` stay off |
+| `SEEPrune=1` vs 0 (500 games at 5+0.05) | +14 | [-11, +39] | on by default |
+| `SEEPrune=1` vs 0 (1500 games, SPRT 0 5) | +14 | [-1, +29] | on by default (LLR +1.09, no verdict) |
+| `ProbCut=200` vs 0 (500 games at 5+0.05) | +10 | [-15, +36] | noise |
+| `ProbCut=200` vs 0 (1000 games at 5+0.05) | -17 | [-35, +1] | off |
+| `ProbCut=350` vs 0 (500 games at 5+0.05) | +10 | [-15, +34] | off (no evidence of a gain) |
+| `RFP=100` vs 80 (425 games, SPRT 0 5, stopped early) | -7 | [-35, +20] | keep 80 |
+| `EvalParams`, refit within 10 cp, all terms (803 games, SPRT 0 5) | -54 | [-75, -33] | rejected |
+| Self-play network, hidden 256, 600k positions, equal time (24 games, SPRT) | -470 | [-1600, -301] | rejected |
+| Self-play network, hidden 256, 600k positions, depth 6 (200 games, SPRT) | -149 | [-202, -103] | rejected: the network itself is weaker, not just slower |
 
 Ideas not done yet: tuning the search margins after the evaluation change, endgame tablebases, self-play training data
 for the neural network (see What a large upgrade needs).
