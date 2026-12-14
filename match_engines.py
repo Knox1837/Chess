@@ -249,6 +249,7 @@ def main():
     pair_parts = {}
     pair_scores = []
     verdict = None
+    interrupted = False
     try:
         for fut in as_completed(futures):
             i, aw = futures[fut]
@@ -287,6 +288,7 @@ def main():
                     break
     except KeyboardInterrupt:
         print("\nInterrupted, showing the games finished so far.")
+        interrupted = True
         args.stop.set()
         ex.shutdown(wait=False, cancel_futures=True)
     else:
@@ -299,7 +301,7 @@ def main():
     if args.sprt:
         llr = sprt_llr(pair_scores, *args.sprt)
         print(f"SPRT ({args.sprt[0]:g}, {args.sprt[1]:g}) alpha={args.alpha:g} beta={args.beta:g}: LLR {llr:+.2f} "
-              f"[{lower:+.2f}, {upper:+.2f}]  ->  {verdict or 'inconclusive (hit the --games limit)'}")
+              f"[{lower:+.2f}, {upper:+.2f}]  ->  {verdict or ('stopped early, no verdict' if interrupted else 'inconclusive (hit the --games limit)')}")
     print(f"Total time: {fmt_time(time.time() - start)}")
     if tot[1] and tot[3]:
         print(f"Average time per move: A {1000 * tot[0] / tot[1]:.0f} ms, B {1000 * tot[2] / tot[3]:.0f} ms"

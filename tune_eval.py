@@ -52,7 +52,7 @@ FILE_H = FILE_A << U(7)
 def find_engine(path=None):
     for cand in ([path] if path else []) + ["engine/bin/chess_engine.exe", "engine/bin/chess_engine"]:
         if cand and Path(cand).is_file():
-            return str(cand)
+            return str(Path(cand).resolve())   # an absolute path: Windows cannot start a relative path written with '/'
     sys.exit("Engine not found. Build it first (cmake) or pass --engine.")
 
 def run_engine(exe, commands):
