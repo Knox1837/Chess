@@ -10,6 +10,8 @@ engine/stockfish.exe
 # build folders (build/, build_release/, ...), release bundles and generated files
 build*/
 engine/bin/
+engine/bin_base/
+engine/models/saved_trial/
 engine/data/raw/
 engine/models/saved/nnue.bin
 # evaluation-tuning experiments (the adopted weights are baked into engine/cpp/eval_default.inc)

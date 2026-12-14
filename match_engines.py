@@ -10,11 +10,18 @@ python match_engines.py --a e.exe --b e.exe --a-opt TimeManage=1 --b-opt TimeMan
 Games are played in pairs: each opening (a few random plies, same seed) is played twice with colours swapped.
 --games is the total number of games (rounded up to an even number). Result is from A's point of view.
 Run one game per free CPU core at most (--concurrency), otherwise timing becomes unfair.
+
+SPRT (stop as soon as the result is clear instead of playing a fixed number of games):
+python match_engines.py --a e.exe --b e.exe --a-opt ProbCut=350 --b-opt ProbCut=0 --tc 5+0.05 --concurrency 4 --sprt 0 5 --games 5000
+  --sprt ELO0 ELO1 tests H0 "A is ELO0 stronger" against H1 "A is ELO1 stronger" (error rates --alpha/--beta, default 0.05).
+  It stops with H1 accepted (keep the change), H0 accepted (drop it) or runs out of --games (inconclusive).
+  --games then acts as the upper limit. Uses pair results (both colours of one opening), as fishtest does.
 """
 import argparse
 import math
 import random
 import sys
+import threading
 import time
 from concurrent.futures import ThreadPoolExecutor, as_completed
 from pathlib import Path
@@ -98,6 +105,8 @@ def play_game(args, pair_index, a_white):
                 break
             if board.ply() >= args.max_plies:
                 return 0.5, board.ply(), "max plies", stats(used, a_color)
+            if args.stop.is_set():
+                return None
             side = board.turn
             eng = eng_a if side == a_color else eng_b
             if base is not None:
@@ -150,6 +159,36 @@ def summary(w, d, l):
             f"Elo difference (A - B): {elo(s):+.0f}   95% interval [{lo:+.0f}, {hi:+.0f}]\n"
             f"Likelihood A is stronger: {los * 100:.0f}%")
 
+def score_of_elo(e):
+    return 1 / (1 + 10 ** (-e / 400))
+
+def pair_stats(pairs):
+    """pairs: list of pair scores for A, each 0, 0.5, 1, 1.5 or 2. Returns (n, mean score per game, variance of the pair score per game)."""
+    n = len(pairs)
+    vals = [p / 2 for p in pairs]
+    mean = sum(vals) / n
+    var = sum((v - mean) ** 2 for v in vals) / n
+    return n, mean, var
+
+def sprt_llr(pairs, elo0, elo1):
+    """Normal approximation of the log-likelihood ratio on pair scores (the pentanomial GSPRT used by fishtest)."""
+    if len(pairs) < 2:
+        return 0.0
+    n, mean, var = pair_stats(pairs)
+    if var <= 0:
+        return 0.0
+    s0, s1 = score_of_elo(elo0), score_of_elo(elo1)
+    return n * (s1 - s0) * (2 * mean - s0 - s1) / (2 * var)
+
+def pair_elo_line(pairs):
+    if len(pairs) < 2:
+        return ""
+    n, mean, var = pair_stats(pairs)
+    se = math.sqrt(var / n)
+    counts = [pairs.count(x) for x in (0, 0.5, 1, 1.5, 2)]
+    return (f"Pair-based Elo (A - B): {elo(mean):+.0f}   95% interval [{elo(mean - 1.96 * se):+.0f}, {elo(mean + 1.96 * se):+.0f}]"
+            f"   pairs (0, 0.5, 1, 1.5, 2) = {counts}")
+
 def fmt_time(seconds):
     m, s = divmod(int(round(seconds)), 60)
     h, m = divmod(m, 60)
@@ -171,7 +210,16 @@ def main():
     ap.add_argument("--max-plies", type=int, default=300)
     ap.add_argument("--seed", type=int, default=1)
     ap.add_argument("--no-resign", action="store_true", help="play every game to the end (slower)")
+    ap.add_argument("--sprt", nargs=2, type=float, metavar=("ELO0", "ELO1"),
+                    help="stop early with a sequential probability ratio test, e.g. --sprt 0 5 (--games is then the upper limit)")
+    ap.add_argument("--alpha", type=float, default=0.05, help="SPRT: chance of accepting H1 when H0 is true")
+    ap.add_argument("--beta", type=float, default=0.05, help="SPRT: chance of accepting H0 when H1 is true")
     args = ap.parse_args()
+    args.stop = threading.Event()
+    if args.sprt and args.sprt[0] >= args.sprt[1]:
+        sys.exit("--sprt needs ELO0 < ELO1")
+    lower = math.log(args.beta / (1 - args.alpha))
+    upper = math.log((1 - args.beta) / args.alpha)
 
     args.tc_base = args.tc_inc = None
     if args.depth:
@@ -198,10 +246,19 @@ def main():
     done = 0
     ex = ThreadPoolExecutor(max_workers=max(1, args.concurrency))
     futures = {ex.submit(play_game, args, i, aw): (i, aw) for i, aw in jobs}
+    pair_parts = {}
+    pair_scores = []
+    verdict = None
     try:
         for fut in as_completed(futures):
             i, aw = futures[fut]
-            score, plies, reason, st = fut.result()
+            result = fut.result()
+            if result is None:                           # cancelled after the SPRT decided
+                continue
+            score, plies, reason, st = result
+            pair_parts.setdefault(i, []).append(score)
+            if len(pair_parts[i]) == 2:
+                pair_scores.append(sum(pair_parts.pop(i)))
             for k in range(4):
                 tot[k] += st[k]
             flags += reason == "time"
@@ -215,14 +272,34 @@ def main():
             s = (w + 0.5 * d) / done
             print(f"game {done:>4}/{len(jobs)}  pair {i + 1:>3} A={'white' if aw else 'black'}  "
                   f"{'A wins' if score == 1 else 'B wins' if score == 0 else 'draw  '}  "
-                  f"({reason}, {plies} plies)   running +{w} ={d} -{l}  {s * 100:.1f}%", flush=True)
+                  f"({reason}, {plies} plies)   running +{w} ={d} -{l}  {s * 100:.1f}%"
+                  + (f"   LLR {sprt_llr(pair_scores, *args.sprt):+.2f} [{lower:+.2f}, {upper:+.2f}]" if args.sprt else ""),
+                  flush=True)
+            if args.sprt and len(pair_scores) >= 2:
+                llr = sprt_llr(pair_scores, *args.sprt)
+                if llr >= upper:
+                    verdict = "H1 accepted: A is at least as strong as elo1 (keep the change)"
+                elif llr <= lower:
+                    verdict = "H0 accepted: no gain of elo1 (drop the change)"
+                if verdict:
+                    args.stop.set()
+                    ex.shutdown(wait=False, cancel_futures=True)
+                    break
     except KeyboardInterrupt:
         print("\nInterrupted, showing the games finished so far.")
+        args.stop.set()
         ex.shutdown(wait=False, cancel_futures=True)
     else:
         ex.shutdown()
 
     print("\n" + summary(w, d, l))
+    line = pair_elo_line(pair_scores)
+    if line:
+        print(line)
+    if args.sprt:
+        llr = sprt_llr(pair_scores, *args.sprt)
+        print(f"SPRT ({args.sprt[0]:g}, {args.sprt[1]:g}) alpha={args.alpha:g} beta={args.beta:g}: LLR {llr:+.2f} "
+              f"[{lower:+.2f}, {upper:+.2f}]  ->  {verdict or 'inconclusive (hit the --games limit)'}")
     print(f"Total time: {fmt_time(time.time() - start)}")
     if tot[1] and tot[3]:
         print(f"Average time per move: A {1000 * tot[0] / tot[1]:.0f} ms, B {1000 * tot[2] / tot[3]:.0f} ms"
